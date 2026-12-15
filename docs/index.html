@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f6f7f3" />
+    <title>Poolproof · Solana volume, in context</title>
+    <meta
+      name="description"
+      content="Check the starting point behind SOL/USDC volume spikes. Compare three Solana pools, replay hourly forecasts, and export a sourced chart."
+    />
+    <meta
+      property="og:title"
+      content="Poolproof · Did volume really break out?"
+    />
+    <meta
+      property="og:description"
+      content="Three Solana pools traded over six times as much in an hour. None reached its weekly top decile. Replay the evidence."
+    />
+    <meta
+      property="og:image"
+      content="https://quantumdotsss.github.io/poolproof/preview.png"
+    />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="./fonts/newsreader-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="./style.css" />
+    <script defer src="./core.js"></script>
+    <script defer src="./study.js"></script>
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <header class="header">
+      <div class="wrap head">
+        <a class="wordmark" href="#inspect" aria-label="Poolproof home"
+          ><img src="icon.svg" width="33" height="33" alt="" />Poolproof</a
+        >
+        <nav aria-label="Analysis">
+          <button data-page="inspect">Inspector</button>
+          <button data-page="archive">Event archive</button>
+          <button data-page="lab">Forecast lab</button>
+        </nav>
+        <div class="links">
+          <button data-do="method" class="quiet">
+            <span data-icon="book"></span>Method
+          </button>
+          <a
+            class="tool"
+            href="https://github.com/quantumdotsss/poolproof"
+            aria-label="Poolproof on GitHub"
+            title="View code on GitHub"
+            target="_blank"
+            rel="noopener"
+            ><span data-icon="github"></span
+          ></a>
+        </div>
+      </div>
+    </header>
+    <div class="wrap">
+      <div class="controlbar" id="controls"></div>
+      <main id="main">
+        <noscript
+          >This report needs JavaScript to calculate and inspect each
+          hour.</noscript
+        >
+      </main>
+      <footer>
+        <span
+          >Poolproof &nbsp; / &nbsp; SOL–USDC · Solana · Hourly USD volume</span
+        >
+        <div>
+          <a
+            href="https://www.coingecko.com/en/api"
+            target="_blank"
+            rel="noopener"
+            >Data by CoinGecko API</a
+          >
+          &nbsp;·&nbsp;
+          <a
+            target="_blank"
+            rel="noopener"
+            href="https://www.geckoterminal.com/"
+            >GeckoTerminal</a
+          >
+          &nbsp;·&nbsp;
+          <a id="feedback" target="_blank" rel="noopener">Give feedback ↗</a>
+        </div>
+      </footer>
+    </div>
+    <dialog id="modal" aria-labelledby="modalTitle"></dialog>
+    <div id="status" role="status" aria-live="polite"></div>
+  </body>
+</html>
