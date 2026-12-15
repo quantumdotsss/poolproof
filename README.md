@@ -17,6 +17,14 @@ At 13:00 UTC on December 10, 2026, the answer was **zero**. Combined turnover ju
 3. Open [Forecast lab](https://quantumdotsss.github.io/poolproof/#lab). Press **Reveal actuals**. Every pool exceeded the model's upper forecast bound that hour even though each stayed below its historical P90. The two thresholds answer different questions.
 4. Use **Check latest hour** to fetch the last completed UTC hour. This is a new observation. The forecast experiment stays fixed.
 
+## Reading the volume monitor
+
+The line chart adds up hourly USD turnover across the three pools. Gold marks the preceding hour and blue marks the selected hour. Choose **24H**, **3D** or **7D** to change the visible history. Hover over a point to see its value, or focus the chart and use the arrow keys. Press **Enter** to open an eligible hour.
+
+The **Lookback** control in **Pool comparison** changes the sample used to calculate each pool's 90th percentile. This is why the count can change from zero to two while the selected hour stays at $12.11M. Each small chart has its own scale. Use the dollar columns to compare pools.
+
+**Share chart** exports a [publication-ready PNG](docs/preview.png) with the observation time, reference period and data source.
+
 ## Run locally
 
 The static site includes both historical periods, model outputs and local fonts. The default view needs no API key, package installation, account or network calls.
@@ -35,7 +43,7 @@ node --test tests/*.test.cjs
 
 ## How Coingecko API is used
 
-The [CoinGecko keyless onchain API](https://docs.coingecko.com/docs/keyless-public-api) provides the underlying pool data. Both the historical collector and the live inspector use [hourly OHLCV](https://docs.coingecko.com/demo/reference/pool-ohlcv-contract-address).
+The [CoinGecko keyless onchain API](https://docs.coingecko.com/docs/keyless-public-api) provides the underlying pool data. Both the historical collector and the live volume monitor use [hourly OHLCV](https://docs.coingecko.com/demo/reference/pool-ohlcv-contract-address).
 
 ```text
 GET https://api.geckoterminal.com/api/v2/networks/solana/pools/{pool_address}/ohlcv/hour

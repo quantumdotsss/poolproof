@@ -91,7 +91,7 @@ const btn = (action, label, cls = "box") =>
 const segment = (type, items, active, style = "") =>
   `<div class="segment ${style}">${items.map(([v, label]) => `<button data-${type}="${v}" class="${v === active ? "active" : ""}" aria-pressed="${v === active}">${label}</button>`).join("")}</div>`;
 const windowSelect = () =>
-  `<div class="row"><span class="small">Compare with</span>${segment(
+  `<div class="row"><span class="small">Lookback</span>${segment(
     "days",
     [
       [3, "3 days"],
@@ -120,160 +120,346 @@ function modal(title, html, wide = false) {
   if (!d.open) d.showModal();
   d.scrollTop = 0;
 }
+let chartHours = 72;
+
 function controls() {
-  const isLive = group === "latest",
-    dateButtons = page !== "archive";
-  const isStudy = group === "study";
-  return `<div class="row"><span class="pair">${assetIcons}SOL / USDC</span><span class="line"></span>
+  const isLive = group === "latest";
+  const isArchive = page === "archive";
+  return `<div class="instrument"><span class="pair">${assetIcons}SOL<span class="slash">/</span>USDC</span><span class="venue">Solana</span></div>
+   <div class="dategroup">
+    <label class="studyperiod"><span>Sample</span>
     <select class="period" id="period" aria-label="Data period">
-      <option value="study" ${isStudy ? "selected" : ""}>Nov 14 – Dec 14</option>
-      <option value="check" ${group === "check" ? "selected" : ""}>Oct 15 – Nov 14</option>
+      <option value="study" ${group === "study" ? "selected" : ""}>Nov 14 – Dec 14, 2026</option>
+      <option value="check" ${group === "check" ? "selected" : ""}>Oct 15 – Nov 14, 2026</option>
       ${isLive ? '<option value="latest" selected>Latest sample</option>' : ""}
-    </select>${
-      dateButtons
-        ? `<div class="datebox">
+    </select>${icon("down", 13)}</label>
+    ${
+      isArchive
+        ? ""
+        : `<div class="datebox">
       <button class="move" data-do="prev" aria-label="Previous hour" ${pos < 1 ? "disabled" : ""}>${icon("left", 15)}</button>
       ${btn("pick", icon("calendar", 15) + date(stamp()) + icon("down", 13), "pick")}
       <button class="move" data-do="next" aria-label="Next hour" ${pos === sample().rows.length - 1 ? "disabled" : ""}>${icon("right", 15)}</button>
     </div>`
-        : ""
-    }</div><div class="row">${isLive ? btn("reset", "Back to study", "quiet") : ""}
-    <button class="box flat" data-do="fresh" aria-label="Check latest hour" title="Check latest hour" ${busy ? "disabled" : ""}>${icon("refresh", 15)} ${busy ? "Checking pools…" : "Check latest hour"}</button></div>`;
+    }
+   </div>
+   <div class="refreshline">${isLive ? btn("reset", "Back to study", "quiet") : ""}
+    <button class="box flat" data-do="fresh" aria-label="Check latest hour" title="Check latest hour" ${busy ? "disabled" : ""}>${icon("refresh", 15)} <span>${busy ? "Checking pools…" : "Check latest hour"}</span></button>
+   </div>`;
+}
+const numberWords = [
+  "Zero",
+  "One",
+  "Two",
+  "Three",
+  "Four",
+  "Five",
+  "Six",
+  "Seven",
+  "Eight",
+  "Nine",
+  "Ten",
+];
+function volumeMultiple(x) {
+  return x.previous > 0 ? multiple(x.total / x.previous) : "N/A";
 }
 function headline(row, d = days) {
   const x = describe(row, d);
+  const n = Math.floor(x.min);
+  const lowN = row.filter((p) => p[d].low).length;
+  const ending = lowN === 3 ? "from a quiet hour" : x.count===0?"below the top decile":"across three pools";
+  if (n >= 2)
+    return [
+      n < 11
+        ? `${n === 8 ? "An" : "A"} ${numberWords[n].toLowerCase()}fold ${lowN === 3 ? "rebound" : "jump"}`
+        : `${n}× the prior volume`,
+      ending,
+    ];
+  const delta = x.previous > 0 ? 100 * (x.total / x.previous - 1) : 0;
   const first =
-    x.min >= 2
-      ? `All three pools ${x.min < 3 ? "doubled." : "hit " + Math.floor(x.min) + "×."}`
-      : x.previous > 0
-        ? `Volume ${x.total >= x.previous ? "rose" : "fell"} ${Math.abs(100 * (x.total / x.previous - 1)).toFixed(1)}%.`
-        : "Three pools in view.";
-  const second = [
-    "None in the top 10%.",
-    "One in the top 10%.",
-    "Two in the top 10%.",
-    "All in the top 10%.",
-  ][x.count];
-  return [first, second];
+    Math.abs(delta) < 0.05
+      ? "Volume holds steady"
+      : `Volume ${delta > 0 ? "rises" : "falls"} ${Math.abs(delta).toFixed(1)}%`;
+  return [
+    x.previous > 0 ? first : "An hour in focus",
+    [
+      "below the top decile",
+      "with one pool elevated",
+      "with two pools elevated",
+      "in a busy hour",
+    ][x.count],
+  ];
 }
 function insight(row, d = days) {
   const x = describe(row, d),
-    low = row.filter((z) => z[d].low).length;
-  const base =
-    low === 3
-      ? "All three started in their bottom 10%."
-      : low === 2
-        ? "Two started in their bottom 10%."
-        : low === 1
-          ? names[row.findIndex((z) => z[d].low)] +
-            " started in its bottom 10%."
-          : "All three started above or at their lower decile.";
-  return `Across these SOL/USDC pools, hourly volume went from <strong>${money(x.previous)}</strong> to <strong>${money(x.total)}</strong>. ${base} Each pool is measured against its own previous ${d} days.`;
+    low = row.filter((p) => p[d].low);
+  const high = ["No pool", "One pool", "Two pools", "All three pools"][x.count];
+  const highText = `${high} reached the top 10% of ${x.count < 2 ? "its" : "their"} own ${d}-day history.`;
+  const a =
+    x.min >= 2
+      ? `All three SOL/USDC pools traded at least ${Math.floor(x.min)}× their previous hourly volume.`
+      : `Combined volume moved from ${money(x.previous)} to ${money(x.total)} in one hour.`;
+  if (low.length === 3 && x.min >= 2) {
+    const end = ["None", "One", "Two", "All three"][x.count];
+    return `All three pools started in their bottom 10%. Each traded at least ${Math.floor(x.min)}× as much one hour later. <strong>${end} reached the top 10%</strong> over the past ${d===7?"week":"three days"}.`;
+  }
+  return `${a} ${highText}`;
 }
 function brief() {
   const t = stamp(),
     r = current(),
     x = describe(r, days);
-  const above = r
-    .map((a, k) => (a[days].high ? names[k] : null))
-    .filter(Boolean);
-  return `Solana · SOL/USDC · ${date(t)}, ${iso(t).slice(0, 4)}\n${names.map((n, k) => n + " " + multiple(r[k].ratio)).join(" · ")} vs the previous hour. Combined volume moved from ${money(x.previous)} to ${money(x.total)}. ${above.length ? above.join(" and ") + " exceeded" : "No pool exceeded"} the 90th percentile of ${above.length > 1 ? "their respective" : "its own"} prior ${days} days.\nData by CoinGecko API · https://www.coingecko.com/en/api\n${group === "latest" ? "On-demand check · " : "Replay · "}${permalink("inspect")}`;
+  return `SOL/USDC on Solana · ${dt(t)}, ${iso(t).slice(0, 4)} · ${clock(t)} UTC\n${names.map((n, k) => n + " " + multiple(r[k].ratio)).join(" · ")} vs. the previous hour. Turnover across three pools moved from ${money(x.previous)} to ${money(x.total)}. ${x.count} of 3 pools exceeded their own ${days}-day 90th percentile. Routed swaps can touch several pools.\nData by CoinGecko API · https://www.coingecko.com/en/api\n${group === "latest" ? "On-demand check" : "Replay"} · ${permalink("inspect")}`;
 }
-
-function histogram() {
-  const s = sample(),
-    end = stamp();
-  const values = Array.from({ length: 24 }, (_, i) => {
-    const j = pos - 23 + i;
-    return j < 0
-      ? PP.sum(s.lead.map((v) => v[24 + j]))
-      : PP.sum(s.rows[j].map((x) => x.amount));
+function historySeries(s, n, k = -1) {
+  const count = Math.min(n, s.lead[0].length + pos + 1);
+  return Array.from({ length: count }, (_, i) => {
+    const j = pos - count + 1 + i;
+    const vs =
+      j < 0
+        ? s.lead.map((v) => v[v.length + j])
+        : s.rows[j].map((r) => r.amount);
+    return { v: k < 0 ? PP.sum(vs) : vs[k], t: s.start + j * HOUR, j };
   });
-  const top = Math.max(...values),
-    step = Math.ceil(top / 4 / 500000) * 500000 || 100;
-  const scale = (v) => 180 - (v * 144) / (4 * step);
-  const left = 48,
-    width = 450,
-    pitch = width / 24;
-  const val = values[23],
-    endY = scale(val);
+}
+function pathFor(series, X, Y) {
+  return series
+    .map(
+      ({ v }, i) => (i ? "L" : "M") + X(i).toFixed(2) + " " + Y(v).toFixed(2),
+    )
+    .join(" ");
+}
+function sparkline(k) {
+  const series = historySeries(sample(), 24, k);
+  const top = Math.max(1, ...series.map((x) => x.v));
+  const y = (v) => 27 - (23 * v) / top;
+  const line = pathFor(series, (i) => (i * 94) / 23, y);
+  return `<svg class="spark" viewBox="0 0 100 31" width="100" height="31" aria-hidden="true">
+  <path d="${line}V29H0Z" fill="#e5eef7"/>
+  <path d="${line}" stroke="#376995" stroke-width="1.55" stroke-linejoin="round" fill="none"/>
+  <circle cx="94" cy="${y(series.at(-1).v)}" fill="#173f69" r="2.6"/></svg>`;
+}
+function chartWindow() {
+  const available = pos + 1 + sample().lead[0].length;
+  return [168, 72, 24].find((n) => available >= n && chartHours >= n) || 24;
+}
+function histogram() {
+  const n = chartWindow();
+  return `<figure class="chartpane series">
+   <div class="charttitle"><h3>Combined hourly volume</h3>
+    <div class="segment timeframes" aria-label="Chart history">${[
+      [24, "24H"],
+      [72, "3D"],
+      [168, "7D"],
+    ]
+      .map(
+        ([val, label]) =>
+          `<button data-horizon="${val}" aria-label="Show ${val} hours" class="${n === val ? "active" : ""}" aria-pressed="${n === val}" ${pos + 1 + sample().lead[0].length < val ? 'disabled title="Insufficient history"' : ""}>${label}</button>`,
+      )
+      .join("")}</div>
+   </div>
+   <div class="plot" id="seriesPlot"></div>
+   <figcaption class="chartmeta"><span>USD · UTC</span><span class="legend"><span><i class="key prior"></i>Previous</span><span><i class="key current"></i>Selected</span></span><span>${source}</span></figcaption>
+ </figure>`;
+}
+function niceStep(v) {
+  const scale = Math.pow(10, Math.floor(Math.log10(Math.max(1, v))));
+  return (
+    ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 8, 10].find((z) => z >= v / scale) ||
+      10) * scale
+  );
+}
+let observer;
+function drawSeries() {
+  const node = $("#seriesPlot");
+  if (!node) return;
+  const s = sample(),
+    n = chartWindow(),
+    series = historySeries(s, n),
+    last = series[n - 1];
+  const W = Math.floor(node.clientWidth),
+    H = node.clientHeight;
+  if (!W || !H) return;
+  const small = W < 450,
+    left = small ? 38 : 48,
+    right = W - (small ? 44 : 57),
+    bottom = H - 28,
+    top = 20;
+  const high = Math.max(...series.map((x) => x.v)),
+    step = niceStep((high * 1.03) / 4);
+  const X = (i) => left + ((right - left) * i) / (n - 1);
+  const Y = (v) => bottom - ((bottom - top) * v) / (step * 4);
+  const line = pathFor(series, X, Y);
   const grid = [0, 1, 2, 3, 4]
-    .map(
-      (i) =>
-        `<path d="M48 ${scale(i * step)}h450" stroke="#d2dfd8" stroke-dasharray="${i ? "3 4" : "0"}"/><text x="42" y="${scale(i * step) + 3}" text-anchor="end">${i ? money(i * step, step % 1e6 ? 1 : 0) : "$0"}</text>`,
-    )
+    .map((i) => {
+      const y = Y(step * i);
+      return `<path d="M${left} ${y}H${right}" stroke="${i ? "#dce3eb" : "#abbacc"}" stroke-width="1"/>
+   <text x="${left - 9}" y="${y + 4}" text-anchor="end">${i ? "$" + +((step * i) / 1e6).toFixed(2) + "M" : "$0"}</text>`;
+    })
     .join("");
-  const bars = values
-    .map(
-      (v, i) =>
-        `<rect x="${left + pitch * i + 2.8}" y="${scale(v)}" width="13.15" height="${180 - scale(v)}" rx="2.5" fill="${i === 23 ? "#096552" : i === 22 ? "#df6942" : "#a4c9be"}"/>`,
-    )
+  const marks = [0, n / 4, n / 2, (3 * n) / 4, n - 1]
+    .map((i, j) => {
+      if (small && j % 2 === 1) return "";
+      const d = series[i].t;
+      return `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${n === 24 ? clock(d) : n === 168 ? dt(d) : dt(d) + " · " + clock(d)}</text>`;
+    })
     .join("");
-  const times = [0, 6, 12, 18, 23]
-    .map(
-      (i) =>
-        `<text x="${left + pitch * (i + 0.5)}" text-anchor="middle" y="198">${clock(end - (23 - i) * HOUR)}</text>`,
-    )
-    .join("");
-  return `<div class="chartpane"><div class="charttitle"><span>Combined hourly volume</span><span class="mono">24H / USD</span></div>
-    <div class="plot"><svg role="img" aria-label="Hourly volume summed across the three pools, ending at ${money(val)}" viewBox="-7 0 529 206">
-    <g class="ticks" fill="#526b64" font-family="Plex,monospace" font-size="11">${grid}${bars}${times}</g>
-    <g transform="translate(413 ${Math.max(0, endY - 34)})"><rect width="84" height="24" rx="6" fill="#095c50"/><path d="M70 23h10l-5 6z" fill="#095c50"/><text x="42" y="16" text-anchor="middle" font-size="12" font-family="Plex" fill="white">${money(val)}</text></g></svg>
-    <div class="hoverhit">${values.map((v, i) => `<button aria-label="${date(end - (23 - i) * HOUR)}, ${exact(v)}" data-tooltip="${date(end - (23 - i) * HOUR)}|${exact(v)}" data-offset="${i - 23}"></button>`).join("")}</div><div class="tooltip" hidden></div></div>
-    <div class="chartmeta"><div class="legend"><span><i class="key older"></i>Earlier</span><span><i class="key prior"></i>Previous</span><span><i class="key"></i>Selected</span></div>${source}</div>
-  </div>`;
+  const valY = Y(last.v),
+    col = "#163f71",
+    gold = "#a57228";
+  const bubbleW = small ? 67 : 79,
+    bubbleCenter = Math.min(W - bubbleW / 2 - 1, right + 6);
+  const upper = valY > top + 27;
+  const labelY = upper ? valY - 32 : valY + 10;
+  const previous = series[n - 2];
+  node.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="${n} hours of USD pool volume, ending at ${exact(last.v)}">
+  <defs><linearGradient id="volumeFill" x1="0" x2="0" y1="0" y2="1" gradientUnits="objectBoundingBox"><stop offset="0%" stop-color="#4384c2" stop-opacity=".27"/><stop offset="100%" stop-color="#7eabdc" stop-opacity=".04"/></linearGradient></defs>
+  <g class="ticks">${grid}${marks}</g>
+  <path d="${line}V${bottom}H${left}Z" fill="url(#volumeFill)"/>
+  <path d="${line}" fill="none" stroke="#215787" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M${right} ${bottom}V${valY}" stroke="#365a86" stroke-dasharray="3 3"/>
+  <circle cx="${X(n - 2)}" cy="${Y(previous.v)}" r="3.8" fill="${gold}" stroke="#fff" stroke-width="1.4"/>
+  <circle cx="${right}" cy="${valY}" r="4.8" fill="${col}" stroke="#fff" stroke-width="1.7"/>
+  <rect x="${bubbleCenter - bubbleW / 2}" y="${labelY}" width="${bubbleW}" height="23" rx="2" fill="${col}"/>
+  <text x="${bubbleCenter}" y="${labelY + 15.8}" font-size="${small ? 11 : 12}" font-weight="620" text-anchor="middle" fill="white">${money(last.v)}</text>
+  <g class="crosshair" visibility="hidden"><path d="M0 ${top}V${bottom}" stroke="#647994" stroke-dasharray="3 3"/><circle r="5" fill="#e3b975" stroke="#0e2d53" stroke-width="2"/></g></svg>
+  <div class="hoverhit" style="left:${left}px;right:${W - right}px;bottom:28px;top:12px" role="slider" tabindex="0" aria-label="Hourly volume. Use arrow keys to explore and Enter to open." aria-valuemin="1" aria-valuemax="${n}" aria-valuenow="${n}" aria-valuetext="${date(last.t)}, ${exact(last.v)}"></div>
+  <div class="tooltip" hidden></div>`;
+  const target = node.querySelector(".hoverhit"),
+    tip = node.querySelector(".tooltip"),
+    cross = node.querySelector(".crosshair");
+  let ix = n - 1;
+  function show(i) {
+    ix = Math.min(n - 1, Math.max(0, i));
+    const p = series[ix];
+    const x = X(ix),
+      y = Y(p.v);
+    cross.setAttribute("visibility", "visible");
+    cross.setAttribute("transform", `translate(${x} 0)`);
+    cross.querySelector("circle").setAttribute("cy", y);
+    target.setAttribute("aria-valuenow", ix + 1);
+    target.setAttribute("aria-valuetext", date(p.t) + ", " + exact(p.v));
+    tip.hidden = false;
+    tip.innerHTML = `<span>${date(p.t)}</span><strong>${exact(p.v)}</strong><span>${p.j < 0 ? "Reference hour" : p.j === pos ? "Selected hour" : "Open hour ↗"}</span>`;
+    tip.style.left = Math.min(W - 94, Math.max(94, x)) + "px";
+    tip.style.top = (y < 115 ? y + 13 : y - 97) + "px";
+  }
+  function clear() {
+    cross.setAttribute("visibility", "hidden");
+    tip.hidden = true;
+  }
+  const at = (e) =>
+    Math.round(
+      ((e.clientX - target.getBoundingClientRect().left) / (right - left)) *
+        (n - 1),
+    );
+  const open = () => {
+    if (series[ix].j >= 0) go(series[ix].j);
+    else toast("That hour is part of the reference window.");
+  };
+  target.onpointermove = (e) => show(at(e));
+  target.onpointerleave = clear;
+  target.onclick = (e) => {
+    show(at(e));
+    open();
+  };
+  target.onfocus = () => show(ix);
+  target.onblur = clear;
+  target.onkeydown = (e) => {
+    const jump = {
+      ArrowLeft: ix - 1,
+      ArrowRight: ix + 1,
+      ArrowDown: ix - 1,
+      ArrowUp: ix + 1,
+      Home: 0,
+      End: n - 1,
+    };
+    if (e.key in jump) {
+      e.preventDefault();
+      show(jump[e.key]);
+    }
+    if (e.key === "Enter") open();
+    if (e.key === "Escape") clear();
+  };
 }
 function rankText(entry, d) {
   return ((entry.rank * 100) / (24 * d)).toFixed(1) + "%";
 }
 function poolTable() {
-  return `<section class="panel inset">
-    <div class="sectionhead"><h2>Pool breakdown</h2>${windowSelect()}</div>
-    <div class="poolgrid columnhead"><span>Solana pool</span><span>Prior hour</span><span>Selected hour</span><span>Change</span><span>Historical percentile</span><span>Top 10%</span></div>
-    ${current()
-      .map(
-        (
-          p,
-          k,
-        ) => `<button class="poolgrid poolrow" data-poolinfo="${k}" aria-label="Inspect ${names[k]} volume, ${multiple(p.ratio)}, ${rankText(p[days], days)} rank">
-      ${poolName(k)}
-      <span class="priorvol muted" title="${exact(p.last)}">${money(p.last)}</span>
-      <span class="thisvol" title="${exact(p.amount)}">${money(p.amount)}</span>
-      <span class="mult ${p.ratio < 1 ? "less" : ""}">${multiple(p.ratio)}</span>
-      <span class="measure"><span class="track"><i style="width:${rankText(p[days], days)}" class="${p[days].high ? "high" : ""}"></i></span><span class="percent">${rankText(p[days], days)}</span></span>
-      <span class="flag ${p[days].high ? "yes" : ""}">${p[days].high ? "Yes" : "No"}${icon("right", 14)}</span>
-    </button>`,
-      )
-      .join("")}
-    <div class="caption"><span>The dashed line marks the 90th percentile. Select a pool to check the dollar threshold.</span>${btn("method", "How it works " + icon("info", 14), "quiet")}</div>
-  </section>`;
+  return `<section class="pooldata">
+  <div class="sectionhead"><h2>Pool comparison</h2>${windowSelect()}</div>
+  <div class="poolgrid columnhead">
+  <span>Solana pool</span><span class="sparkcol">Last 24h</span><span>Prior hour</span><span>Selected hour</span>
+  <span>Multiple</span><span>${days}-day P90</span><span class="measurehead">Percentile rank</span><span>Top 10%</span><span></span></div>
+  ${current()
+    .map(
+      (
+        p,
+        k,
+      ) => `<button class="poolgrid poolrow" data-poolinfo="${k}" aria-label="Inspect ${names[k]} volume, ${multiple(p.ratio)}, ${rankText(p[days], days)} rank">
+    ${poolName(k)}${sparkline(k)}
+    <span class="priorvol muted" title="${exact(p.last)}">${money(p.last)}</span>
+    <span class="thisvol" title="${exact(p.amount)}">${money(p.amount)}</span>
+    <span class="mult">${multiple(p.ratio)}</span>
+    <span class="cutoff" title="${exact(p[days].p90)}">${money(p[days].p90)}</span>
+    <span class="measure"><span class="track"><i style="width:${rankText(p[days], days)}" class="${p[days].high ? "high" : ""}"></i></span><span class="percent">${rankText(p[days], days)}</span></span>
+    <span class="flag ${p[days].high ? "yes" : ""}">${p[days].high ? "Yes" : "No"}</span>
+    ${icon("right", 15)}
+  </button>`,
+    )
+    .join("")}
+  <div class="caption"><span><i class="threshold"></i>P90 marks the 90th percentile of each pool’s prior ${days * 24} hours. Select a pool for details.</span>${btn("method", icon("info", 15) + "Methodology", "quiet")}</div></section>`;
+}
+function metric(name, value, note = "") {
+  return `<div><dt>${name}</dt><dd>${value}</dd>${note ? `<small>${note}</small>` : ""}</div>`;
 }
 function inspection() {
   const r = current(),
     [title, take] = headline(r),
-    cases = events(sample(), days, 2),
-    fromLow = cases.filter((x) => x.low);
-  const quiet = fromLow.filter((x) => !x.count);
-  const contrast = days === 7 ? 3 : 7;
-  const a = describe(r, days).count,
-    b = describe(r, contrast).count;
+    x = describe(r, days);
+  const cases = events(sample(), days, 2),
+    fromLow = cases.filter((e) => e.low),
+    quiet = fromLow.filter((e) => !e.count);
   const history = group === "latest",
-    canReplay = !history && pos < sample().rows.length - 1;
-  return `<section class="hero panel"><div>
-    <div class="eyebrow">${history ? (pos === sample().rows.length - 1 ? "Latest completed hour" : "On-demand sample") : "Solana volume check"} &nbsp; / &nbsp; ${days}-day baseline</div>
-    <h1>${title}<em>${take}</em></h1><p>${insight(r)}</p>
-    <div class="actions">${btn("share", icon("share") + "Share chart", "box primary")}${btn("brief", icon("copy") + "Copy brief")}</div>
-  </div>${histogram()}</section>
-  ${poolTable()}
-  <div class="split">
-    <section class="thought panel deep"><span class="mono">Study the starting point</span><h2>${fromLow.length ? `${quiet.length} of ${fromLow.length} stayed below the cutoff.` : "Compare the other hours."}</h2>
-    <p>${fromLow.length ? `In ${fromLow.length} hours all three pools doubled from the hour before and at least one started in its bottom 10%. In ${quiet.length} of those hours, no pool reached the top 10%.` : "There were no simultaneous doublings from a low base in this sample. Explore all the events."}</p>
-    ${btn("explore", "Explore " + cases.length + " events " + icon("arrow"), "quiet")}</section>
-    <section class="thought panel"><span class="mono">${canReplay ? "Forecast replay" : "Sensitivity check"}</span><h2>${canReplay ? "What happened an hour later?" : "Does the window change the story?"}</h2>
-    <p>${canReplay ? "See what TimesFM and Chronos predicted from the last 168 hours. Reveal the actual volumes and compare each estimate to a simple baseline." : `Over ${days} days, ${a} of 3 cleared the cutoff. Over ${contrast} days, ${b} of 3 did. Change the window to see the ranks move.`}</p>
-    ${canReplay ? btn("replay", icon("play", 15) + "Replay next hour", "quiet") : btn("flip", "Switch to " + contrast + " days " + icon("arrow"), "quiet")}</section>
-  </div>`;
+    contrast = days === 7 ? 3 : 7;
+  const b = describe(r, contrast).count;
+  const label = history
+    ? pos === sample().rows.length - 1
+      ? "Latest complete hour"
+      : "On-demand sample"
+    : "Market brief";
+  const prior = stamp() - HOUR;
+  return `<section class="hero">
+  <div class="lead">
+    <div class="eyebrow">${label}<span>${dt(stamp())}, ${iso(stamp()).slice(0, 4)}</span></div>
+    <h1>${title}<em>${take}</em></h1>
+    <p>${insight(r)}</p>
+    <div class="actions">${btn("share", icon("share", 16) + "Share chart", "box primary")}${btn("brief", icon("copy", 16) + "Copy brief")}</div>
+  </div>
+  ${histogram()}
+ </section>
+ <dl class="metrics">
+  ${metric("Prior volume", money(x.previous), clock(prior) + " UTC")}
+  ${metric("Selected volume", money(x.total), clock(stamp()) + " UTC")}
+  ${metric("Volume multiple", volumeMultiple(x), "Hour over hour")}
+  ${metric("Pools above P90", x.count + "<span> / 3</span>", days + "-day lookback")}
+ </dl>
+ ${poolTable()}
+ <div class="split">
+  <section class="thought">
+    <span class="mono">Event archive</span><h2>${fromLow.length ? `${quiet.length} of ${fromLow.length} jumps stayed below P90` : "Explore other jumps"}</h2>
+    <p>${fromLow.length ? `In ${fromLow.length} hours, all three pools at least doubled and one or more started in the bottom 10%. In ${quiet.length} of those hours, none crossed its own ${days}-day threshold.` : "Try a different threshold or sample to see how often fast growth coincided with high turnover."}</p>
+    ${btn("explore", "Explore " + cases.length + " events " + icon("arrow"), "quiet")}
+  </section>
+  <section class="thought">
+    <span class="mono">${history ? "Sensitivity check" : "Forecast lab"}</span>
+    <h2>${history ? "Does the lookback matter?" : "Could a model see it coming?"}</h2>
+    <p>${history ? `Using ${days} days, ${x.count} of 3 pools crossed the cutoff. With ${contrast} days, ${b} did. Switch windows to compare the ranks.` : "Replay this hour with TimesFM and Chronos-Bolt. Each model sees the previous 168 hours. Reveal the actuals and see where the forecasts missed."}</p>
+    ${history ? btn("flip", "Switch to " + contrast + " days " + icon("arrow"), "quiet") : btn("thislab", "Replay this hour " + icon("arrow"), "quiet")}
+  </section>
+ </div>`;
 }
+
 function summaryOf(s) {
   const matched = events(s, days, factor),
     base = matched.filter((x) => x.low),
@@ -288,7 +474,7 @@ function summaryOf(s) {
 }
 function cohortLine(label, arr) {
   const count = arr.filter((x) => !x.count).length;
-  return `<div class="cohort"><div class="sectionhead"><strong>${label}</strong><span class="percent">${count} / ${arr.length}</span></div><div class="track"><i style="width:${arr.length ? (count / arr.length) * 100 : 0}%"></i></div></div>`;
+  return `<div class="cohort"><div class="sectionhead"><strong>${label}</strong><span class="percent">${count} of ${arr.length}<b>${arr.length ? pct(count / arr.length) : "—"}</b></span></div><div class="track"><i style="width:${arr.length ? (count / arr.length) * 100 : 0}%"></i></div></div>`;
 }
 function archive() {
   const s = sample(),
@@ -304,8 +490,8 @@ function archive() {
   );
   const label = `${factor}×`,
     core = `${no} of ${matched.length}`;
-  return `<section class="panel inset">
-    <div class="sectionhead"><span class="eyebrow">${s.rows.length} comparable hours · SOL/USDC</span><div class="row">${windowSelect()}<span class="line"></span>${segment(
+  return `<section class="panel">
+    <div class="sectionhead"><span class="eyebrow">Event study<span>${s.rows.length} measured hours</span></span><div class="row">${windowSelect()}<span class="line"></span>${segment(
       "factor",
       [
         [2, "2×+"],
@@ -315,15 +501,15 @@ function archive() {
       factor,
     )}</div></div>
     <div class="comparison">
-     <div><h1>${matched.length ? core + " jumps" : "No matching hours"}<em>${matched.length ? "missed the top 10%." : "Try a lower threshold."}</em></h1>
-     <p>All three pools traded at least ${label} their previous volume in <strong>${matched.length} hours</strong>. ${no} times, none cleared its own ${days}-day cutoff. All three cleared it ${broad} times.</p>
+     <div><h1>${matched.length ? core + " jumps" : "No matching hours"}<em>${matched.length ? "fell short of P90" : "Try a lower threshold."}</em></h1>
+     <p>In ${matched.length} hours, every pool traded at least ${label} its previous volume. In <strong>${no} of those hours</strong>, none cleared its own ${days}-day P90. All three cleared it ${broad} times.</p>
      <p class="small">${dt(s.start)} – ${dt(s.end - HOUR)}, ${iso(s.end - HOUR).slice(0, 4)} UTC · Each hour counts separately.</p></div>
-     <div class="chartpane"><h3>How often did all three miss?</h3><p class="small">Grouped by the previous hour’s volume</p>
+     <div class="chartpane"><h3>Jumps with no pool above P90</h3><p class="small">Share of qualifying hours, grouped by starting volume</p>
      ${cohortLine("At least one pool in its bottom 10%", base)}${cohortLine("No pool in its bottom 10%", others)}
      <div class="chartmeta">${source}<span>${days}-day lookback</span></div></div></div>
-     ${group === "latest" ? "" : `<div class="comparebar"><p>${other === "check" ? "In the earlier period" : "In the later period"}, <strong>${comp.base.filter((x) => !x.count).length} of ${comp.base.length}</strong> jumps from a low base left every pool below the cutoff. A low starting point does not rule out high volume.</p>${btn("other", "Compare period " + icon("arrow"), "quiet")}</div>`}
+     ${group === "latest" ? "" : `<div class="comparebar"><p>${other === "check" ? "In the earlier period" : "In the later period"}, <strong>${comp.base.filter((x) => !x.count).length} of ${comp.base.length}</strong> jumps from a low base left every pool below the cutoff. The sample is small. A low start can still precede high volume.</p>${btn("other", "Compare period " + icon("arrow"), "quiet")}</div>`}
     </section>
-    <section class="panel inset"><div class="sectionhead"><h2>Replay an event</h2>${btn("csv", icon("download", 16) + "Export table")}</div>
+    <section class="panel"><div class="sectionhead"><h2>Event archive</h2>${btn("csv", icon("download", 16) + "Export table")}</div>
       <div class="sectionhead space">${segment(
         "filter",
         [
@@ -364,11 +550,16 @@ function lab() {
   const base = scores.find((s) => s.key === "last");
   const m = scores.find((s) => s.key === model);
   const difference = 100 * (1 - m.wape / base.wape);
+  const axisMax =
+    Math.max(
+      1,
+      ...selected.map((v) => Math.max(v[model][2], shown ? v.amount : 0)),
+    ) * 1.04;
   const inside = selected.filter(
     (x) => x.amount >= x[model][0] && x.amount <= x[model][2],
   ).length;
-  return `<section class="panel inset">
-    <div class="sectionhead"><span class="eyebrow">Historical replay · one hour ahead</span>${segment(
+  return `<section class="panel">
+    <div class="sectionhead"><span class="eyebrow">Forecast replay<span>One hour ahead</span></span>${segment(
       "model",
       [
         ["tfm", "TimesFM 2.5"],
@@ -378,31 +569,31 @@ function lab() {
       "dark",
     )}</div>
     <div class="comparison replay">
-      <div><h1>${money(estimate)} forecast.<em>${shown ? money(total) + " traded." : "How close was it?"}</em></h1>
-      <p>${shown ? `${inside} of 3 actuals fell inside the model’s 80% intervals. Combined volume was ${money(Math.abs(total - estimate))} ${total >= estimate ? "above" : "below"} the sum of the three medians.` : `${methods[model]} saw only the 168 hours before ${date(stamp())}. Add its three pool medians to get the forecast above.`}</p>
+      <div><h1>${money(estimate)} forecast<em>${shown ? money(total) + " traded" : "How close was it?"}</em></h1>
+      <p>${shown ? `${inside} of 3 pools traded within the model’s 80% intervals. Combined volume was ${money(Math.abs(total - estimate))} ${total >= estimate ? "above" : "below"} the sum of the three medians.` : `${methods[model]} used each pool’s previous 168 hours. The forecast adds the three predicted medians. Reveal the actual volume for ${date(stamp())}.`}</p>
       <div class="actions">${btn("reveal", shown ? "Hide actuals" : icon("play", 15) + "Reveal actuals", "box primary")}${btn("inspector", "Inspect hour " + icon("arrow"))}</div></div>
-      <div class="chartpane"><div class="charttitle">${date(stamp())}<span class="mono">USD</span></div>
+      <div class="chartpane"><div class="charttitle"><h3>Pool forecasts</h3><span class="small">USD · shared scale</span></div>
       ${selected
         .map((r, k) => {
           const [lo, mid, hi] = r[model],
-            max = Math.max(hi, shown ? r.amount : 0, 1) * 1.08;
+            max = axisMax;
           return `<div class="interval"><div class="sectionhead"><strong>${names[k]}</strong><span>${money(mid)} ${shown ? "<b> / " + money(r.amount) + "</b>" : ""}</span></div>
         <div class="ruler"><i style="left:${(100 * lo) / max}%;width:${(100 * (hi - lo)) / max}%"></i><b style="left:${(100 * mid) / max}%"></b>${shown ? `<small style="left:${(r.amount / max) * 100}%"></small>` : ""}</div>
-        <div class="range">80% interval &nbsp; ${money(lo)} – ${money(hi)}</div></div>`;
+        <div class="range">P10 – P90 &nbsp; ${money(lo)} – ${money(hi)}</div></div>`;
         })
         .join("")}
       <div class="chartmeta"><div class="legend"><span><i class="key"></i>Median</span>${shown ? '<span><i class="key prior"></i>Actual</span>' : ""}</div>${source}</div></div></div>
     </section>
-    <section class="panel inset">
-      <div class="sectionhead"><h2>Accuracy across the period</h2>${segment("score", [[-1, "All pools"], ...names.map((name, k) => [k, name])], pool)}</div>
+    <section class="panel">
+      <div class="sectionhead"><h2>Forecast accuracy</h2>${segment("score", [[-1, "All pools"], ...names.map((name, k) => [k, name])], pool)}</div>
       <p class="space">${methods[model]} had <strong>${Math.abs(difference).toFixed(1)}% ${difference >= 0 ? "lower" : "higher"} weighted error</strong> than repeating the last value across ${m.n.toLocaleString("en-US")} forecasts. ${dt(sample().start)} – ${dt(sample().end - HOUR)}, 2026.</p>
       <div class="tablebox"><table><thead><tr><th>Forecast method</th><th>WAPE ↓</th><th>Mean absolute error</th><th>80% coverage</th><th>Mean width</th></tr></thead><tbody>
       ${scores.map((x) => `<tr class="${x.key === model ? "focusrow" : ""}"><td>${methods[x.key]}</td><td>${(100 * x.wape).toFixed(2)}%</td><td>${money(x.mae)}</td><td>${x.coverage != null ? pct(x.coverage) : "—"}</td><td>${x.width != null ? money(x.width) : "—"}</td></tr>`).join("")}
       </tbody></table></div>
-      <div class="caption"><span>WAPE divides total absolute error by total observed volume. Larger pools carry more weight. Coverage counts actuals within the predicted range.</span>${btn("method", "Model notes " + icon("info", 14), "quiet")}</div>
+      <div class="caption"><span>WAPE divides total absolute error by total volume. MAE is mean absolute error. Coverage reports the share inside the 80% range.</span>${btn("method", "Model notes " + icon("info", 14), "quiet")}</div>
     </section>
-    <div class="split"><section class="panel thought deep"><span class="mono">Stress test</span><h2>Where did the model miss?</h2><p>Find the largest absolute error in this period for the selected model and pool selection. Spikes can defeat an otherwise useful forecast.</p>${btn("miss", "Show largest miss " + icon("arrow"), "quiet")}</section>
-    <section class="panel thought"><span class="mono">Compare periods</span><h2>Try the other month.</h2><p>Both models use frozen weights with the same history length. The earlier month gives a separate historical check on the same three pools.</p>${btn("other", "Switch period " + icon("arrow"), "quiet")}</section></div>`;
+    <div class="split"><section class="panel thought deep"><span class="mono">Stress test</span><h2>Where did the model miss?</h2><p>Find the hour with the largest absolute error for this model. With all pools selected, errors are added across venues.</p>${btn("miss", "Show largest miss " + icon("arrow"), "quiet")}</section>
+    <section class="panel thought"><span class="mono">Robustness</span><h2>Compare the two periods</h2><p>Both models use frozen weights with the same history length. The earlier month gives a separate historical check on the same three pools.</p>${btn("other", "Switch period " + icon("arrow"), "quiet")}</section></div>`;
 }
 function detail(k) {
   const p = current()[k];
@@ -435,11 +626,13 @@ function method() {
   modal(
     "How Poolproof works",
     `<h3>One pair, three pools</h3>
-  <p>We compare hourly swap volume in USD across three SOL/USDC pools on Solana. This is a fixed sample selected for activity and history. Routed swaps can touch multiple pools. Their sum measures pool turnover, never net money entering Solana.</p>
+  <p>We compare hourly swap volume in USD across three SOL/USDC pools on Solana. This fixed sample was selected for activity and history. Routed swaps can touch multiple pools. Their sum measures pool turnover, never net money entering Solana.</p>
   ${names.map((n, k) => `<a class="pooladdress" href="${poolLink(k)}" target="_blank" rel="noopener"><b>${n}${k === 1 ? " CLMM" : ""} ↗</b><span class="address">${REPORT.pools[n]}</span></a>`).join("")}
   <h3>High compared with what?</h3>
-  <p>Change divides this hour’s volume by the previous hour. A zero starting value has no ratio. A pool enters the top 10% when it strictly exceeds the nearest-rank 90th percentile of its own previous 72 or 168 hours. The rank shows the share of those hours strictly below the selected volume. We calculate with unrounded inputs.</p>
+  <p>The multiple divides the selected hour’s volume by the previous hour’s volume. A zero starting value has no ratio. A pool enters the top 10% when it strictly exceeds the nearest-rank 90th percentile of its own previous 72 or 168 hours. The rank shows the share of those hours strictly below the selected volume. We calculate with unrounded inputs.</p>
   <p>A low base means at least one pool’s previous hour was below its 10th percentile over the window ending just before that previous hour. The window slides separately for each comparison. A low base can coexist with a genuinely busy hour.</p>
+  <h3>Reading the chart</h3>
+  <p>The line shows total hourly volume over the selected chart range. Gold marks the previous hour and blue marks the selected hour. Chart range changes how much history is visible. The separate lookback control changes the thresholds. Small charts show the last 24 hours for each pool on its own scale.</p>
   <h3>Two time periods</h3>
   <p>The main sample spans Nov 14 to Dec 14, 2026. The earlier sample spans Oct 15 to Nov 14. Both start at 22:00 UTC and stop before 22:00 UTC on the last date. The first week plus one lead-in hour provides context. That leaves 552 measured hours per period. Adjacent events may be related. We explored the low-base question in the later sample before checking it in the earlier one.</p>
   <h3>Historical forecasts</h3>
@@ -537,87 +730,202 @@ function manualCopy(content) {
   $("textarea").value = content;
   $("textarea").select();
 }
+// Renders the selected time and both windows into a standalone, sourced exhibit.
 async function share() {
-  await document.fonts.ready;
+  await Promise.all([
+    document.fonts.ready,
+    document.fonts.load("500 58px SourceSerif"),
+    document.fonts.load("600 20px Inter"),
+    $(".wordmark img").decode(),
+  ]);
   const r = current(),
-    [headline1, headline2] = headline(r),
-    x = describe(r, days);
+    x = describe(r, days),
+    series = historySeries(sample(), chartWindow());
   const c = document.createElement("canvas");
-  c.width = 1440;
-  c.height = 810;
+  const w = 1600,
+    h = 900;
+  c.width = w * 1.5;
+  c.height = h * 1.5;
   const g = c.getContext("2d");
-  function rect(color, a, b, w, h) {
+  g.scale(1.5, 1.5);
+  const navy = "#0a2039",
+    ink = "#132e4e",
+    blue = "#215787",
+    soft = "#51677e",
+    faint = "#d9e2eb",
+    gold = "#b38540";
+  function rect(color, x, y, width, height) {
     g.fillStyle = color;
-    g.fillRect(a, b, w, h);
+    g.fillRect(x, y, width, height);
   }
-  function txt(label, a, b, font, color = "#173934", max = 1300) {
+  function txt(label, x, y, font, col = ink, align = "left", max = 1460) {
     g.font = font;
-    g.fillStyle = color;
-    g.fillText(label, a, b, max);
+    g.fillStyle = col;
+    g.textAlign = align;
+    g.fillText(label, x, y, max);
   }
-  const green = "#096552",
-    muted = "#526a65",
-    mono = "500 21px Plex";
-  rect("#f6f8f3", 0, 0, 1440, 810);
-  rect(green, 0, 0, 1440, 96);
-  g.drawImage($(".wordmark img"), 61, 20, 55, 55);
-  txt("Poolproof", 128, 62, "800 38px Manrope", "#fff");
+  function circle(x, y, r, col) {
+    g.fillStyle = col;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  const label = "575 18px Inter",
+    datum = "555 25px Inter";
+  rect("white", 0, 0, w, h);
+  rect(navy, 0, 0, w, 93);
+  g.drawImage($(".wordmark img"), 52, 20, 52, 52);
+  txt("Poolproof", 115, 61, "525 42px SourceSerif", "#fff");
+  rect("#7893ac", 343, 32, 1, 31);
+  txt("SOLANA    /    SOL–USDC", 371, 54, label, "#e6edf6");
   txt(
-    `SOL / USDC     •     ${date(stamp()).toUpperCase()}     •     ${iso(stamp()).slice(0, 4)}`,
-    694,
-    58,
-    mono,
-    "#ddffb6",
-    672,
+    `${dt(stamp()).toUpperCase()}, ${iso(stamp()).slice(0, 4)}     ·     ${clock(stamp())} UTC`,
+    1540,
+    54,
+    label,
+    "#f5e0b9",
+    "right",
   );
-  txt(headline1, 70, 212, "500 89px Newsreader");
-  txt(headline2, 70, 307, "italic 500 89px Newsreader", green);
+  txt(headline(r).join(" "), 60, 169, "480 58px SourceSerif", navy);
+  const count = ["No pool", "One pool", "Two pools", "All three pools"][
+    x.count
+  ];
   txt(
-    `Hourly volume on Solana   /   ${money(x.previous)} → ${money(x.total)}   /   Each pool vs its prior ${days} days`,
-    72,
-    365,
-    "600 28px Manrope",
-    muted,
+    `Total volume moved from ${money(x.previous)} to ${money(x.total)}. ${count} exceeded ${x.count > 1 ? "their" : "its"} own ${days}-day 90th percentile.`,
+    62,
+    215,
+    "415 25px Inter",
+    soft,
   );
-  for (const [i, label] of [
-    "POOL",
-    "PREVIOUS",
-    "SELECTED",
-    "CHANGE",
-    "HISTORICAL PERCENTILE",
-  ].entries())
-    txt(label, [72, 312, 520, 725, 930][i], 445, mono, muted);
-  r.forEach((p, k) => {
-    const y = 508 + k * 78;
-    rect("#d0dcd6", 72, y - 44, 1290, 2);
-    const t = "700 30px Manrope";
-    txt(names[k], 72, y, t);
-    txt(money(p.last), 312, y, t, muted);
-    txt(money(p.amount), 520, y, t);
-    txt(multiple(p.ratio), 725, y, "500 30px Plex", green);
-    rect("#dae5df", 930, y - 21, 302, 16);
-    rect("#fcd4ba", 1202, y - 21, 30, 16);
-    rect(green, 930, y - 21, (302 * p[days].rank) / (days * 24), 16);
-    rect("#ca5127", 1202, y - 27, 3, 28);
-    txt(rankText(p[days], days), 1252, y - 3, "500 26px Plex");
+  rect(navy, 60, 248, 1480, 2);
+  txt(
+    `Combined hourly volume   /   ${series.length} hours`,
+    60,
+    289,
+    "600 22px Inter",
+  );
+  const left = 142,
+    right = 1029,
+    bottom = 510,
+    top = 318,
+    n = series.length;
+  const step = niceStep((Math.max(...series.map((p) => p.v)) * 1.03) / 4);
+  const X = (i) => left + (i * (right - left)) / (n - 1),
+    Y = (v) => bottom - ((bottom - top) * v) / (4 * step);
+  for (let i = 0; i <= 4; i++) {
+    rect(faint, left, Y(i * step), right - left, 1.5);
+    txt(
+      i ? "$" + +((step * i) / 1e6).toFixed(2) + "M" : "$0",
+      left - 13,
+      Y(i * step) + 6,
+      "450 17px Inter",
+      soft,
+      "right",
+    );
+  }
+  const line = pathFor(series, X, Y);
+  const grad = g.createLinearGradient(0, top, 0, bottom);
+  grad.addColorStop(0, "#c7dbef");
+  grad.addColorStop(1, "#f4f8fc");
+  g.fillStyle = grad;
+  g.fill(new Path2D(line + "V" + bottom + "H" + left + "Z"));
+  g.strokeStyle = blue;
+  g.lineWidth = 3.5;
+  g.lineJoin = "round";
+  g.lineCap = "round";
+  g.stroke(new Path2D(line));
+  [0, n / 4, n / 2, (n * 3) / 4, n - 1].forEach((i) => {
+    const t = series[i].t;
+    txt(
+      n === 24 ? clock(t) : n === 168 ? dt(t) : dt(t) + " · " + clock(t),
+      X(i),
+      539,
+      "455 17px Inter",
+      soft,
+      "center",
+    );
   });
-  rect("#d0dcd6", 72, 709, 1290, 2);
+  circle(X(n - 2), Y(series[n - 2].v), 5.5, gold);
+  circle(right, Y(series[n - 1].v), 7.4, navy);
+  const bubble = Math.max(318, Y(series[n - 1].v) - 29);
+  const bx = right + 47;
+  rect(navy, bx - 60, bubble - 21, 120, 33);
   txt(
-    "Data by CoinGecko API  /  GeckoTerminal  •  3 pools · coingecko.com/en/api",
-    72,
-    767,
-    "600 23px Manrope",
-    muted,
-    847,
+    money(series[n - 1].v),
+    bx,
+    bubble + 2,
+    "600 18px Inter",
+    "#fff",
+    "center",
+    108,
   );
-  txt("quantumdotsss.github.io/poolproof", 952, 767, "500 20px Plex", green);
+  rect(faint, 1175, 281, 1.5, 254);
+  txt("VOLUME MULTIPLE", 1233, 306, label, soft);
+  txt(volumeMultiple(x), 1230, 376, "475 68px SourceSerif", navy, "left", 298);
+  rect("#b28d53", 1233, 401, 295, 1.5);
+  txt("POOLS ABOVE P90", 1233, 444, label, soft);
+  txt(x.count + " of 3", 1230, 515, "475 65px SourceSerif", navy);
+  rect(navy, 60, 577, 1480, 2);
+  rect("#f1f5f9", 60, 579, 1480, 46);
+  const cols = [76, 508, 731, 926, 1154, 1520];
+  [
+    "POOL",
+    "PRIOR HOUR",
+    "SELECTED HOUR",
+    "MULTIPLE",
+    days + "-DAY P90",
+    "PERCENTILE RANK",
+  ].forEach((q, i) => txt(q, cols[i], 608, label, soft, i ? "right" : "left"));
+  r.forEach((p, k) => {
+    const y = 662 + k * 59;
+    [
+      names[k],
+      money(p.last),
+      money(p.amount),
+      multiple(p.ratio),
+      money(p[days].p90),
+    ].forEach((q, i) =>
+      txt(
+        q,
+        cols[i],
+        y,
+        datum,
+        i === 1 ? soft : ink,
+        i ? "right" : "left",
+        i ? 188 : 276,
+      ),
+    );
+    rect("#e0e9f1", 1216, y - 12, 191, 7);
+    rect(blue, 1216, y - 12, (191 * p[days].rank) / (days * 24), 7);
+    rect(gold, 1388, y - 22, 2.5, 27);
+    txt(rankText(p[days], days), cols[5], y, "510 23px Inter", ink, "right");
+    rect(faint, 60, y + 22, 1480, 1.35);
+  });
+  txt(
+    "Data by CoinGecko API   ·   coingecko.com/en/api    /    Three SOL/USDC pools on Solana",
+    60,
+    858,
+    "450 19px Inter",
+    soft,
+    "left",
+    980,
+  );
+  txt(
+    "quantumdotsss.github.io/poolproof",
+    1540,
+    858,
+    "570 19px Inter",
+    blue,
+    "right",
+  );
   modal(
-    "Share this check",
-    `<img class="sharepic" alt="Volume multiples and percentile ranks for three SOL/USDC pools"><div class="actions">${btn("png", icon("download") + "Download PNG", "box primary")}${btn("brief", icon("copy") + "Copy brief")}${group !== "latest" ? btn("copylink", icon("link") + "Copy link") : ""}</div>${credit()}`,
+    "Share this market brief",
+    `<img class="sharepic" alt="${headline(r).join(" ")}. ${x.count} of three pools above P90."><div class="actions">${btn("png", icon("download") + "Download PNG", "box primary")}${btn("brief", icon("copy") + "Copy brief")}${group !== "latest" ? btn("copylink", icon("link") + "Copy link") : ""}</div>${credit()}`,
     true,
   );
   $(".sharepic").src = c.toDataURL("image/png");
 }
+
 function hash(view = page) {
   if (group === "latest") return "#inspect";
   return (
@@ -627,6 +935,7 @@ function hash(view = page) {
     new URLSearchParams({
       hour: stamp(),
       period: group,
+      chart: chartHours,
       days,
       factor,
       model,
@@ -641,6 +950,7 @@ function fromURL() {
   page = ["archive", "lab"].includes(view) ? view : "inspect";
   const p = new URLSearchParams(query);
   group = p.get("period") === "check" ? "check" : "study";
+  chartHours = [24, 72, 168].includes(+p.get("chart")) ? +p.get("chart") : 72;
   days = p.get("days") === "3" ? 3 : 7;
   factor = [3, 5].includes(+p.get("factor")) ? +p.get("factor") : 2;
   model = p.get("model") === "bolt" ? "bolt" : "tfm";
@@ -686,18 +996,13 @@ function render(top = false) {
     );
   if (location.protocol !== "file:") history.replaceState(null, "", hash());
   if (top) window.scrollTo(0, 0);
-  const tip = $(".tooltip");
-  if (tip)
-    $$("[data-tooltip]").forEach((b, j) => {
-      const show = () => {
-        tip.hidden = false;
-        tip.style.left =
-          Math.min(82, Math.max(18, 10 + ((j + 0.5) * 90) / 24)) + "%";
-        tip.innerHTML = b.dataset.tooltip.split("|").join("<br>");
-      };
-      b.onpointerenter = b.onfocus = show;
-      b.onpointerleave = b.onblur = () => (tip.hidden = true);
-    });
+
+  observer?.disconnect();
+  if (page === "inspect") {
+    drawSeries();
+    observer = new ResizeObserver(() => drawSeries());
+    observer.observe($("#seriesPlot"));
+  }
 }
 function go(i, view = page) {
   if (!Number.isInteger(i) || i < 0 || i >= sample().rows.length) {
@@ -774,6 +1079,11 @@ document.addEventListener("click", (e) => {
   const elem = e.target.closest("button");
   if (!elem || elem.disabled) return;
   const d = elem.dataset;
+  if (d.horizon) {
+    chartHours = Number(d.horizon);
+    render();
+    return;
+  }
   if (d.page) {
     go(pos, d.page);
     return;
@@ -817,10 +1127,7 @@ document.addEventListener("click", (e) => {
     go(indexAt(sample(), inputDate(d.example)));
     return;
   }
-  if (d.offset) {
-    go(pos + Number(d.offset));
-    return;
-  }
+
   switch (d.do) {
     case "share":
       share();
@@ -877,6 +1184,9 @@ document.addEventListener("click", (e) => {
       days = days === 7 ? 3 : 7;
       render();
       break;
+    case "thislab":
+      go(pos, "lab");
+      break;
     case "replay":
       go(pos + 1, "lab");
       break;
@@ -921,6 +1231,9 @@ $("#modal").addEventListener("click", (e) => {
     e.clientY > r.bottom
   )
     e.target.close();
+});
+document.fonts.ready.then(() => {
+  if (page === "inspect") drawSeries();
 });
 window.addEventListener("hashchange", fromURL);
 fromURL();

@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f6f7f3" />
-    <title>Poolproof · Solana volume, in context</title>
+    <meta name="theme-color" content="#0a2039" />
+    <title>Poolproof | Solana Market Research</title>
     <meta
       name="description"
       content="Check the starting point behind SOL/USDC volume spikes. Compare three Solana pools, replay hourly forecasts, and export a sourced chart."
@@ -19,35 +19,42 @@
     />
     <meta
       property="og:image"
-      content="https://quantumdotsss.github.io/poolproof/preview.png"
+      content="https://quantumdotsss.github.io/poolproof/preview.png?v=2"
     />
-    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./icon.svg?v=2" type="image/svg+xml" />
     <link
       rel="preload"
-      href="./fonts/newsreader-normal.woff2"
+      href="./fonts/source-serif-4.woff2"
       as="font"
       type="font/woff2"
       crossorigin
     />
-    <link rel="stylesheet" href="./style.css" />
+    <link
+      rel="preload"
+      href="./fonts/inter.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="./style.css?v=2" />
     <script defer src="./core.js"></script>
     <script defer src="./study.js"></script>
-    <script defer src="./app.js"></script>
+    <script defer src="./app.js?v=2"></script>
   </head>
   <body>
     <header class="header">
       <div class="wrap head">
         <a class="wordmark" href="#inspect" aria-label="Poolproof home"
-          ><img src="icon.svg" width="33" height="33" alt="" />Poolproof</a
+          ><img src="icon.svg?v=2" width="36" height="36" alt="" />Poolproof</a
         >
         <nav aria-label="Analysis">
-          <button data-page="inspect">Inspector</button>
+          <button data-page="inspect">Volume monitor</button>
           <button data-page="archive">Event archive</button>
           <button data-page="lab">Forecast lab</button>
         </nav>
         <div class="links">
           <button data-do="method" class="quiet">
-            <span data-icon="book"></span>Method
+            <span data-icon="book"></span>Methodology
           </button>
           <a
             class="tool"
@@ -57,7 +64,8 @@
             target="_blank"
             rel="noopener"
             ><span data-icon="github"></span
-          ></a>
+            ><span class="hostlabel">GitHub</span></a
+          >
         </div>
       </div>
     </header>
@@ -70,9 +78,7 @@
         >
       </main>
       <footer>
-        <span
-          >Poolproof &nbsp; / &nbsp; SOL–USDC · Solana · Hourly USD volume</span
-        >
+        <span>Poolproof &nbsp; / &nbsp; Solana market research</span>
         <div>
           <a
             href="https://www.coingecko.com/en/api"
